@@ -1,4 +1,4 @@
 Options -Indexes
-<FilesMatch "^(bootstrap|mailer)\.php$">
+<FilesMatch "^(bootstrap|mailer|news_helpers|ai_import)\.php$">
   Require all denied
 </FilesMatch>

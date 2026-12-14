@@ -1,0 +1,70 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/bootstrap.php';
+require __DIR__.'/news_helpers.php';
+try { $admin = require_admin(); } catch (Throwable $e) { http_response_code(403); exit('Alleen administrators hebben toegang tot dit beheerscherm.'); }
+$error = ''; $message = '';
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    try {
+        check_csrf();
+        $action = (string)($_POST['action'] ?? '');
+        if ($action === 'save') {
+            rate_limit('news-save', (string)$admin['id'], 60, 15);
+            $n=news_validate($_POST);
+            $id = filter_var($_POST['news_id'] ?? null,FILTER_VALIDATE_INT);
+            if ($id) {
+                $s=db()->prepare('SELECT id FROM news WHERE id=?'); $s->execute([$id]);
+                if (!$s->fetch()) throw new RuntimeException('Bericht niet gevonden.');
+            }
+            news_store($n,(int)$admin['id'],$id?:null);
+            $_SESSION['admin_flash']=$id?'Bericht bijgewerkt.':'Nieuwsbericht toegevoegd.';
+            go('admin.php');
+        } elseif ($action === 'toggle') {
+            rate_limit('news-toggle', (string)$admin['id'], 100, 15);
+            $id = filter_var($_POST['news_id'] ?? null,FILTER_VALIDATE_INT);
+            if (!$id) throw new RuntimeException('Ongeldig bericht.');
+            $s=db()->prepare('UPDATE news SET is_published=1-is_published WHERE id=?'); $s->execute([$id]);
+            if (!$s->rowCount()) throw new RuntimeException('Bericht niet gevonden.');
+            $_SESSION['admin_flash']='Publicatiestatus aangepast.';
+            go('admin.php');
+        } elseif ($action === 'ai_import') {
+            rate_limit('news-ai', (string)$admin['id'], 3, 60);
+            require __DIR__.'/ai_import.php';
+            $r=ai_search_news((int)$admin['id']);
+            $_SESSION['admin_flash']='AI-import: '.$r['imported'].' concepten, '.$r['duplicates'].' dubbele links, '.$r['rejected'].' afgewezen. Controleer de bron en tekst voordat je publiceert.';
+            go('admin.php');
+        } else throw new RuntimeException('Onbekende handeling.');
+    } catch (PDOException $e) {
+        if ($e->getCode()==='23000') $error='Deze bronlink staat al in de nieuwsdatabase.';
+        else { error_log('BA news DB: '.$e->getMessage()); $error='Databaseactie mislukt.'; }
+    } catch (RuntimeException $e) { $error=$e->getMessage(); }
+    catch (Throwable $e) { error_log('BA admin: '.$e->getMessage()); $error='De handeling is mislukt.'; }
+}
+if (!empty($_SESSION['admin_flash'])) { $message=(string)$_SESSION['admin_flash'];unset($_SESSION['admin_flash']); }
+$edit=null;
+$id=filter_input(INPUT_GET,'edit',FILTER_VALIDATE_INT);
+if ($id) { $s=db()->prepare('SELECT * FROM news WHERE id=?');$s->execute([$id]);$edit=$s->fetch() ?: null; }
+$news=db()->query('SELECT id,title,news_date,category,source,url,kind,is_published FROM news ORDER BY news_date DESC,id DESC LIMIT 200')->fetchAll();
+$stats=db()->query('SELECT COUNT(*) AS total, COALESCE(SUM(is_published=1),0) AS published, COALESCE(SUM(is_published=0),0) AS drafts FROM news')->fetch();
+$members=(int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn();
+$kind=(string)($edit['kind'] ?? ($_POST['kind'] ?? 'external'));
+?><!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beheerscherm | Bowling Athletes 2.0</title><link rel="icon" href="assets/smarticon.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/portal.css"><style>.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:15px}.stats strong{font-size:34px;color:#086f68}.note{background:#e6f5f1;padding:15px;border-radius:10px}.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.actions form{margin:0}.actions a{padding:8px}.wrap-table{overflow-x:auto}th{white-space:nowrap}.muted{font-size:13px}</style></head>
+<body><header class="top"><a href="index.php"><img src="assets/smarticon.svg" width="30" height="30" alt=""> Bowling Athletes 2.0</a><nav><a href="index.php">Website</a><a href="admin.php" aria-current="page">Beheerscherm</a><a href="users.php">Gebruikersbeheer</a><a href="blog.php">Blog</a><a href="profile.php">Profiel</a></nav></header><main class="container"><h1>Administrator · Beheerscherm</h1><p>Welkom, <?=h($admin['display_name'])?>. Beheer nieuws, AI-concepten en je bowlingcommunity.</p>
+<?php if($error): ?><p class="alert error" role="alert"><?=h($error)?></p><?php endif; ?><?php if($message): ?><p class="alert good" role="status"><?=h($message)?></p><?php endif; ?>
+<div class="stats"><div class="panel"><strong><?=h($stats['total'])?></strong><div>Nieuwsberichten</div></div><div class="panel"><strong><?=h($stats['published'])?></strong><div>Gepubliceerd</div></div><div class="panel"><strong><?=h($stats['drafts'])?></strong><div>Concepten</div></div><div class="panel"><strong><?=h($members)?></strong><div>Gebruikers</div></div></div>
+<div class="columns"><section class="panel"><h2><?= $edit?'Nieuwsbericht aanpassen':'Zelf nieuwsbericht toevoegen' ?></h2><p class="muted">Een extern artikel heeft een bronlink, bronvermelding en shortstory maar <strong>geen longstory</strong>. Een eigen artikel heeft juist een longstory zonder externe link.</p>
+<form method="post" id="news-form"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="save"><input type="hidden" name="news_id" value="<?=h($edit['id'] ?? '')?>">
+<label>Type<select name="kind" id="kind"><option value="external" <?= $kind==='external'?'selected':'' ?>>Extern artikel</option><option value="original" <?= $kind==='original'?'selected':'' ?>>Eigen artikel</option><?php if($kind==='ai_external'): ?><option value="ai_external" selected>AI-gevonden externe bron</option><?php endif; ?></select></label>
+<label>Titel<input name="title" minlength="5" maxlength="180" required value="<?=h($edit['title'] ?? $_POST['title'] ?? '')?>"></label>
+<label>Publicatiedatum<input type="date" name="news_date" required max="<?=gmdate('Y-m-d')?>" value="<?=h($edit['news_date'] ?? $_POST['news_date'] ?? gmdate('Y-m-d'))?>"></label>
+<label>Categorie<input name="category" maxlength="60" required value="<?=h($edit['category'] ?? $_POST['category'] ?? 'Algemeen')?>"></label>
+<label>Bron<input name="source" maxlength="160" required value="<?=h($edit['source'] ?? $_POST['source'] ?? 'Bowling Athletes 2.0')?>"></label>
+<div id="url-box"><label>URL naar externe bron (HTTPS)<input type="url" id="url" name="url" maxlength="2048" value="<?=h($edit['url'] ?? $_POST['url'] ?? '')?>"></label></div>
+<label>Shortstory · samenvatting voor voorpagina<textarea name="shortstory" minlength="20" maxlength="600" rows="4" required><?=h($edit['shortstory'] ?? $_POST['shortstory'] ?? '')?></textarea></label>
+<div id="long-box"><label>Longstory · uitsluitend voor eigen artikel<textarea id="longstory" name="longstory" minlength="40" maxlength="50000" rows="10"><?=h($edit['longstory'] ?? $_POST['longstory'] ?? '')?></textarea></label></div>
+<label><input type="checkbox" name="is_published" value="1" <?=isset($edit)?((int)$edit['is_published']?'checked':''):''?>> Direct publiceren</label>
+<button type="submit"><?= $edit?'Wijzigingen opslaan':'Nieuwsbericht opslaan' ?></button><?php if($edit): ?><a class="button" href="admin.php">Nieuw bericht</a><?php endif; ?>
+</form></section>
+<section class="panel"><h2>AI · Laatste bowlingnieuws ophalen</h2><p>Met één druk op de knop zoekt een AI-model op internet naar recente 10-pin bowlingberichten met originele bronlinks en bronvermelding.</p><p class="note">Resultaten worden <strong>automatisch als concept</strong> opgeslagen. Alleen rechtstreeks als webbron gevonden links worden geaccepteerd; dubbele bronlinks worden overgeslagen. Controleer de feiten en publiceer zelf.</p><form method="post" onsubmit="return confirm('Start een betaalde AI-webzoekopdracht en sla nieuwe artikelen als concept op?');"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="ai_import"><button type="submit">🌐 AI-nieuws op internet zoeken</button></form><p class="muted">Vereist een eigen OpenAI API-sleutel met webzoektoegang in de serverconfiguratie. De zoekopdracht kan API-kosten veroorzaken. Maximaal 3 aanvragen per uur per administrator.</p><hr><h2>Snel naar beheer</h2><p><a class="button" href="users.php">Gebruikers beheren</a> <a class="button" href="blog.php">Blog schrijven</a></p></section></div>
+<section class="panel"><h2>Nieuwsdatabank <small>(nieuwste 200)</small></h2><div class="wrap-table"><table><thead><tr><th>Datum</th><th>Titel</th><th>Categorie</th><th>Bron</th><th>Type</th><th>Status</th><th>Beheer</th></tr></thead><tbody><?php foreach($news as $n): ?><tr><td><?=h($n['news_date'])?></td><td><?=h($n['title'])?></td><td><?=h($n['category'])?></td><td><?=h($n['source'])?><?php if($n['url']): ?> <a href="<?=h($n['url'])?>" target="_blank" rel="noopener noreferrer">↗</a><?php endif; ?></td><td><?=h($n['kind'])?></td><td><?= $n['is_published']?'Gepubliceerd':'Concept' ?></td><td><div class="actions"><a href="admin.php?edit=<?=h($n['id'])?>">Bewerken</a><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="toggle"><input type="hidden" name="news_id" value="<?=h($n['id'])?>"><button type="submit"><?= $n['is_published']?'Offline halen':'Publiceren' ?></button></form></div></td></tr><?php endforeach; ?></tbody></table></div><?php if(!$news): ?><p>Nog geen nieuws in de database. Voeg een artikel toe of start een AI-import.</p><?php endif; ?></section></main>
+<script>const kind=document.getElementById('kind'),urlBox=document.getElementById('url-box'),longBox=document.getElementById('long-box'),url=document.getElementById('url'),long=document.getElementById('longstory');function updateType(){const own=kind.value==='original';urlBox.hidden=own;longBox.hidden=!own;url.required=!own;long.required=own;url.disabled=own;long.disabled=!own;}kind.addEventListener('change',updateType);updateType();</script></body></html>
