@@ -2,6 +2,8 @@
 declare(strict_types=1);
 require __DIR__.'/bootstrap.php';
 require __DIR__.'/news_helpers.php';
+require __DIR__.'/link_helpers.php';
+require __DIR__.'/site_icons.php';
 try { $admin = require_admin(); } catch (Throwable $e) { http_response_code(403); exit('Alleen administrators hebben toegang tot dit beheerscherm.'); }
 $error = ''; $message = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -27,6 +29,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if (!$s->rowCount()) throw new RuntimeException('Bericht niet gevonden.');
             $_SESSION['admin_flash']='Publicatiestatus aangepast.';
             go('admin.php');
+         } elseif ($action === 'link_save') {
+            rate_limit('link-save', (string)$admin['id'], 60, 15);
+            $data=link_validate($_POST);
+            $id=filter_var($_POST['link_id'] ?? null, FILTER_VALIDATE_INT);
+            if ($id) {
+                $s=db()->prepare('UPDATE site_links SET title=?,description=?,url=?,url_hash=?,sort_order=?,is_active=? WHERE id=?');
+                $s->execute([...$data,$id]);
+                if (!$s->rowCount()) { $s=db()->prepare('SELECT id FROM site_links WHERE id=?');$s->execute([$id]);if (!$s->fetch()) throw new RuntimeException('Link niet gevonden.'); }
+            } else {
+                db()->prepare('INSERT INTO site_links (title,description,url,url_hash,sort_order,is_active) VALUES (?,?,?,?,?,?)')->execute($data);
+            }
+            $_SESSION['admin_flash']=$id?'Link bijgewerkt.':'Link toegevoegd.';
+            go('admin.php#linkbeheer');
+        } elseif ($action === 'link_toggle' || $action === 'link_delete') {
+            rate_limit('link-action', (string)$admin['id'], 80, 15);
+            $id=filter_var($_POST['link_id'] ?? null,FILTER_VALIDATE_INT);
+            if (!$id) throw new RuntimeException('Ongeldige link.');
+            $s=db()->prepare($action==='link_delete'?'DELETE FROM site_links WHERE id=?':'UPDATE site_links SET is_active=1-is_active WHERE id=?');
+            $s->execute([$id]);
+            if (!$s->rowCount()) throw new RuntimeException('Link niet gevonden.');
+            $_SESSION['admin_flash']=$action==='link_delete'?'Link verwijderd.':'Linkstatus gewijzigd.';
+            go('admin.php#linkbeheer');
         } elseif ($action === 'ai_import') {
             rate_limit('news-ai', (string)$admin['id'], 3, 60);
             require __DIR__.'/ai_import.php';
@@ -35,12 +59,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             go('admin.php');
         } else throw new RuntimeException('Onbekende handeling.');
     } catch (PDOException $e) {
-        if ($e->getCode()==='23000') $error='Deze bronlink staat al in de nieuwsdatabase.';
+        if ($e->getCode()==='23000') $error='Deze URL bestaat al in de nieuws- of linkdatabase.';
         else { error_log('BA news DB: '.$e->getMessage()); $error='Databaseactie mislukt.'; }
     } catch (RuntimeException $e) { $error=$e->getMessage(); }
     catch (Throwable $e) { error_log('BA admin: '.$e->getMessage()); $error='De handeling is mislukt.'; }
 }
 if (!empty($_SESSION['admin_flash'])) { $message=(string)$_SESSION['admin_flash'];unset($_SESSION['admin_flash']); }
+$linkEdit=null;
+$linkId=filter_input(INPUT_GET,'link_edit',FILTER_VALIDATE_INT);
+if ($linkId) { $s=db()->prepare('SELECT * FROM site_links WHERE id=?');$s->execute([$linkId]);$linkEdit=$s->fetch() ?: null; }
+$siteLinks=db()->query('SELECT id,title,description,url,sort_order,is_active FROM site_links ORDER BY sort_order,id')->fetchAll();
 $edit=null;
 $id=filter_input(INPUT_GET,'edit',FILTER_VALIDATE_INT);
 if ($id) { $s=db()->prepare('SELECT * FROM news WHERE id=?');$s->execute([$id]);$edit=$s->fetch() ?: null; }
@@ -48,7 +76,7 @@ $news=db()->query('SELECT id,title,news_date,category,source,url,kind,is_publish
 $stats=db()->query('SELECT COUNT(*) AS total, COALESCE(SUM(is_published=1),0) AS published, COALESCE(SUM(is_published=0),0) AS drafts FROM news')->fetch();
 $members=(int)db()->query('SELECT COUNT(*) FROM users')->fetchColumn();
 $kind=(string)($edit['kind'] ?? ($_POST['kind'] ?? 'external'));
-?><!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beheerscherm | Bowling Athletes 2.0</title><link rel="icon" href="assets/smarticon.svg" type="image/svg+xml"><link rel="stylesheet" href="assets/portal.css"><style>.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:15px}.stats strong{font-size:34px;color:#086f68}.note{background:#e6f5f1;padding:15px;border-radius:10px}.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.actions form{margin:0}.actions a{padding:8px}.wrap-table{overflow-x:auto}th{white-space:nowrap}.muted{font-size:13px}</style></head>
+?><!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Beheerscherm | Bowling Athletes 2.0</title><link rel="icon" href="bowlingathletes.ico" type="image/x-icon"><link rel="stylesheet" href="assets/portal.css"><style>.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:15px}.stats strong{font-size:34px;color:#086f68}.note{background:#e6f5f1;padding:15px;border-radius:10px}.actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.actions form{margin:0}.actions a{padding:8px}.wrap-table{overflow-x:auto}th{white-space:nowrap}.muted{font-size:13px}.site-favicon{width:26px;height:26px;object-fit:contain;vertical-align:middle;margin-right:5px}</style></head>
 <body><header class="top"><a href="index.php"><img src="assets/smarticon.svg" width="30" height="30" alt=""> Bowling Athletes 2.0</a><nav><a href="index.php">Website</a><a href="admin.php" aria-current="page">Beheerscherm</a><a href="users.php">Gebruikersbeheer</a><a href="blog.php">Blog</a><a href="profile.php">Profiel</a></nav></header><main class="container"><h1>Administrator · Beheerscherm</h1><p>Welkom, <?=h($admin['display_name'])?>. Beheer nieuws, AI-concepten en je bowlingcommunity.</p>
 <?php if($error): ?><p class="alert error" role="alert"><?=h($error)?></p><?php endif; ?><?php if($message): ?><p class="alert good" role="status"><?=h($message)?></p><?php endif; ?>
 <div class="stats"><div class="panel"><strong><?=h($stats['total'])?></strong><div>Nieuwsberichten</div></div><div class="panel"><strong><?=h($stats['published'])?></strong><div>Gepubliceerd</div></div><div class="panel"><strong><?=h($stats['drafts'])?></strong><div>Concepten</div></div><div class="panel"><strong><?=h($members)?></strong><div>Gebruikers</div></div></div>
@@ -65,6 +93,19 @@ $kind=(string)($edit['kind'] ?? ($_POST['kind'] ?? 'external'));
 <label><input type="checkbox" name="is_published" value="1" <?=isset($edit)?((int)$edit['is_published']?'checked':''):''?>> Direct publiceren</label>
 <button type="submit"><?= $edit?'Wijzigingen opslaan':'Nieuwsbericht opslaan' ?></button><?php if($edit): ?><a class="button" href="admin.php">Nieuw bericht</a><?php endif; ?>
 </form></section>
-<section class="panel"><h2>AI · Laatste bowlingnieuws ophalen</h2><p>Met één druk op de knop zoekt een AI-model op internet naar recente 10-pin bowlingberichten met originele bronlinks en bronvermelding.</p><p class="note">Resultaten worden <strong>automatisch als concept</strong> opgeslagen. Alleen rechtstreeks als webbron gevonden links worden geaccepteerd; dubbele bronlinks worden overgeslagen. Controleer de feiten en publiceer zelf.</p><form method="post" onsubmit="return confirm('Start een betaalde AI-webzoekopdracht en sla nieuwe artikelen als concept op?');"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="ai_import"><button type="submit">🌐 AI-nieuws op internet zoeken</button></form><p class="muted">Vereist een eigen OpenAI API-sleutel met webzoektoegang in de serverconfiguratie. De zoekopdracht kan API-kosten veroorzaken. Maximaal 3 aanvragen per uur per administrator.</p><hr><h2>Snel naar beheer</h2><p><a class="button" href="users.php">Gebruikers beheren</a> <a class="button" href="blog.php">Blog schrijven</a></p></section></div>
-<section class="panel"><h2>Nieuwsdatabank <small>(nieuwste 200)</small></h2><div class="wrap-table"><table><thead><tr><th>Datum</th><th>Titel</th><th>Categorie</th><th>Bron</th><th>Type</th><th>Status</th><th>Beheer</th></tr></thead><tbody><?php foreach($news as $n): ?><tr><td><?=h($n['news_date'])?></td><td><?=h($n['title'])?></td><td><?=h($n['category'])?></td><td><?=h($n['source'])?><?php if($n['url']): ?> <a href="<?=h($n['url'])?>" target="_blank" rel="noopener noreferrer">↗</a><?php endif; ?></td><td><?=h($n['kind'])?></td><td><?= $n['is_published']?'Gepubliceerd':'Concept' ?></td><td><div class="actions"><a href="admin.php?edit=<?=h($n['id'])?>">Bewerken</a><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="toggle"><input type="hidden" name="news_id" value="<?=h($n['id'])?>"><button type="submit"><?= $n['is_published']?'Offline halen':'Publiceren' ?></button></form></div></td></tr><?php endforeach; ?></tbody></table></div><?php if(!$news): ?><p>Nog geen nieuws in de database. Voeg een artikel toe of start een AI-import.</p><?php endif; ?></section></main>
+<section class="panel"><h2>AI · Laatste bowlingnieuws ophalen</h2><p>Met één druk op de knop zoekt een AI-model op internet naar recente 10-pin bowlingberichten met originele bronlinks en bronvermelding.</p><p class="note">Resultaten worden <strong>automatisch als concept</strong> opgeslagen. Alleen rechtstreeks als webbron gevonden links worden geaccepteerd; dubbele bronlinks worden overgeslagen. Controleer de feiten en publiceer zelf.</p><form method="post" onsubmit="return confirm('Start een betaalde AI-webzoekopdracht en sla nieuwe artikelen als concept op?');"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="ai_import"><button type="submit">🌐 AI-nieuws op internet zoeken</button></form><p class="muted">Vereist een eigen OpenAI API-sleutel met webzoektoegang in de serverconfiguratie. De zoekopdracht kan API-kosten veroorzaken. Maximaal 3 aanvragen per uur per administrator.</p><hr><h2>Snel naar beheer</h2><p><a class="button" href="users.php">Gebruikers beheren</a> <a class="button" href="blog.php">Blog schrijven</a> <a class="button" href="#linkbeheer">Links onderhouden</a></p></section></div>
+<section class="panel"><h2>Nieuwsdatabank <small>(nieuwste 200)</small></h2><div class="wrap-table"><table><thead><tr><th>Datum</th><th>Titel</th><th>Categorie</th><th>Bron</th><th>Type</th><th>Status</th><th>Beheer</th></tr></thead><tbody><?php foreach($news as $n): ?><tr><td><?=h($n['news_date'])?></td><td><?=h($n['title'])?></td><td><?=h($n['category'])?></td><td><?=h($n['source'])?><?php if($n['url']): ?> <a href="<?=h($n['url'])?>" target="_blank" rel="noopener noreferrer">↗</a><?php endif; ?></td><td><?=h($n['kind'])?></td><td><?= $n['is_published']?'Gepubliceerd':'Concept' ?></td><td><div class="actions"><a href="admin.php?edit=<?=h($n['id'])?>">Bewerken</a><form method="post"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="toggle"><input type="hidden" name="news_id" value="<?=h($n['id'])?>"><button type="submit"><?= $n['is_published']?'Offline halen':'Publiceren' ?></button></form></div></td></tr><?php endforeach; ?></tbody></table></div><?php if(!$news): ?><p>Nog geen nieuws in de database. Voeg een artikel toe of start een AI-import.</p><?php endif; ?></section>
+<section class="panel" id="linkbeheer"><h2>Onderhoud links</h2><p>Beheer de nuttige links op de voorpagina. Alleen actieve links worden getoond. Het pictogram wordt, indien beschikbaar, van het HTTPS-domein geladen.</p>
+<div class="columns"><div><h3><?= $linkEdit?'Link bewerken':'Link toevoegen' ?></h3>
+<form method="post" action="admin.php#linkbeheer"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="link_save"><input type="hidden" name="link_id" value="<?=h($linkEdit['id'] ?? '')?>">
+<label>Naam<input name="title" minlength="2" maxlength="140" required value="<?=h($linkEdit['title'] ?? '')?>"></label>
+<label>Omschrijving<textarea name="description" maxlength="500" rows="3"><?=h($linkEdit['description'] ?? '')?></textarea></label>
+<label>HTTPS-URL<input name="url" type="url" required maxlength="2048" value="<?=h($linkEdit['url'] ?? '')?>"></label>
+<label>Sorteervolgorde (laagste eerst)<input name="sort_order" type="number" min="-100000" max="100000" required value="<?=h($linkEdit['sort_order'] ?? '100')?>"></label>
+<label><input name="is_active" type="checkbox" value="1" <?= !$linkEdit || $linkEdit['is_active']?'checked':'' ?>> Zichtbaar op website</label>
+<button type="submit"><?= $linkEdit?'Wijzigingen opslaan':'Link toevoegen' ?></button> <?php if($linkEdit): ?><a class="button" href="admin.php#linkbeheer">Annuleren</a><?php endif; ?>
+</form></div><div class="wrap-table"><h3>Bestaande links (<?=count($siteLinks)?>)</h3>
+<table><thead><tr><th>Link</th><th>Volgorde</th><th>Status</th><th>Acties</th></tr></thead><tbody>
+<?php foreach($siteLinks as $link): ?><tr><td><?=site_icon_img($link['url'], $link['title'])?> <strong><?=h($link['title'])?></strong><br><a href="<?=h($link['url'])?>" target="_blank" rel="noopener noreferrer"><?=h($link['url'])?></a></td><td><?=h($link['sort_order'])?></td><td><?= $link['is_active']?'Actief':'Verborgen' ?></td><td><div class="actions"><a href="admin.php?link_edit=<?=(int)$link['id']?>#linkbeheer">Bewerken</a><form method="post" action="admin.php#linkbeheer"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="link_toggle"><input type="hidden" name="link_id" value="<?=(int)$link['id']?>"><button><?= $link['is_active']?'Verbergen':'Activeren' ?></button></form><form method="post" action="admin.php#linkbeheer" onsubmit="return confirm('Deze link definitief verwijderen?');"><input type="hidden" name="csrf" value="<?=h(csrf())?>"><input type="hidden" name="action" value="link_delete"><input type="hidden" name="link_id" value="<?=(int)$link['id']?>"><button>Verwijderen</button></form></div></td></tr><?php endforeach; ?>
+</tbody></table><?php if (!$siteLinks): ?><p>Nog geen links.</p><?php endif; ?></div></div></section></main>
 <script>const kind=document.getElementById('kind'),urlBox=document.getElementById('url-box'),longBox=document.getElementById('long-box'),url=document.getElementById('url'),long=document.getElementById('longstory');function updateType(){const own=kind.value==='original';urlBox.hidden=own;longBox.hidden=!own;url.required=!own;long.required=own;url.disabled=own;long.disabled=!own;}kind.addEventListener('change',updateType);updateType();</script></body></html>

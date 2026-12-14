@@ -22,7 +22,7 @@ if (session_status() !== PHP_SESSION_ACTIVE) {
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: strict-origin-when-cross-origin');
 header('X-Frame-Options: DENY');
-header('Content-Security-Policy: default-src \'self\'; img-src \'self\' data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'unsafe-inline\'; connect-src \'self\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'none\'');
+header('Content-Security-Policy: default-src \'self\'; img-src https: \'self\' data:; style-src \'self\' \'unsafe-inline\'; script-src \'self\' \'unsafe-inline\'; connect-src \'self\'; base-uri \'self\'; form-action \'self\'; frame-ancestors \'none\'');
 
 function cfg(string $key, mixed $fallback = null): mixed {
     global $config;

@@ -1,3 +1,34 @@
-RewriteEngine on
-RewriteCond %{HTTP_HOST} ^([^.:]+\.)*bowlingathletes.nl\.?(:[0-9]*)?$ [NC]
-RewriteRule ^(.*)$ https://www.bowlingathletes.nl/v2/nl/$1 [R=301,L]
+# Bowling Athletes 2.0 — doorsturen vanaf oude of onjuiste URL-paden.
+# Plaats deze .htaccess in de DOCUMENTROOT van het domein als /v2/nl/
+# als URL bereikbaar moet zijn. Apache mod_rewrite + AllowOverride FileInfo nodig.
+Options -Indexes
+RewriteEngine On
+
+# ACME/SSL-verificatie door hosting bereikbaar houden.
+RewriteRule ^\.well-known(?:/|$) - [END]
+
+# Eerst gevoelige bestanden en mappen blokkeren, óók binnen v2/nl/.
+RewriteRule ^(?:config|v2/storage|website/storage)(?:/|$) - [F,END,NC]
+RewriteRule (?:^|/)\. - [F,END]
+RewriteRule (?:^|/)setup_admin\.php$ - [F,END,NC]
+RewriteRule \.(?:sql|zip|bak|ini|env|log|md|json|ya?ml)$ - [F,END,NC]
+
+# De huidige site nooit omleiden: voorkomt een redirect-loop.
+RewriteRule ^v2/nl$ /v2/nl/ [R=301,L,NE]
+RewriteRule ^v2/nl/ - [END]
+
+# Oude mappen: website/public, public, website, nl, v2/public, v2.
+# Voor de homepage permanent doorsturen.
+RewriteRule ^(?:website/public|website/nl|v2/public|website|public|nl|v2)/?$ /v2/nl/ [R=301,L,NE,NC]
+
+# Bestaande PHP-routes (inclusief querystring): 308 behoudt POST-method/body.
+RewriteRule ^(?:website/public|website/nl|v2/public|website|public|nl|v2)/(index|admin|auth|blog|forum|image|news|profile|users|verify)\.php$ /v2/nl/$1.php [R=308,L,NE,NC]
+RewriteRule ^(index|admin|auth|blog|forum|image|news|profile|users|verify)\.php$ /v2/nl/$1.php [R=308,L,NE,NC]
+
+# Statische bestanden behouden hun relatieve pad.
+RewriteRule ^(?:website/public|website/nl|v2/public|website|public|nl|v2)/(assets/.*|bowlingathletes\.ico)$ /v2/nl/$1 [R=301,L,NE,NC]
+RewriteRule ^(assets/.*|bowlingathletes\.ico)$ /v2/nl/$1 [R=301,L,NE,NC]
+
+# De domein-root en overige verkeerde paden naar de Nederlandse startpagina.
+RewriteRule ^$ /v2/nl/ [R=301,L,NE]
+RewriteRule ^.*$ /v2/nl/ [R=302,L,NE]

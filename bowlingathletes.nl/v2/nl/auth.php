@@ -68,7 +68,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 if ($action === 'logout') go('index.php');
 $title = ['register'=>'Registreren','login'=>'Inloggen','resend'=>'Bevestigingsmail opnieuw versturen'][$action];
 ?>
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=h($title)?> | Bowling Athletes 2.0</title><link rel="icon" type="image/svg+xml" href="assets/smarticon.svg"><link rel="stylesheet" href="assets/auth.css"></head>
+<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title><?=h($title)?> | Bowling Athletes 2.0</title><link rel="icon" href="bowlingathletes.ico" type="image/x-icon"><link rel="stylesheet" href="assets/auth.css"></head>
 <body><main class="auth-card"><a class="brand" href="index.php">🎳 BOWLING ATHLETES <strong>2.0</strong></a><h1><?=h($title)?></h1><p>Word lid van de Nederlandstalige 10-pin bowlingcommunity.</p>
 <?php if ($error): ?><p class="alert error" role="alert"><?=h($error)?></p><?php endif; ?>
 <?php if ($message): ?><p class="alert success" role="status"><?=h($message)?></p><?php endif; ?>
