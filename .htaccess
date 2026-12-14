@@ -1,0 +1,3 @@
+RewriteEngine on
+RewriteCond %{HTTP_HOST} ^([^.:]+\.)*bowlingathletes.nl\.?(:[0-9]*)?$ [NC]
+RewriteRule ^(.*)$ https://www.bowlingathletes.nl/v2/nl/$1 [R=301,L]
