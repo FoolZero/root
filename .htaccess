@@ -1,3 +1,7 @@
-RewriteEngine on
-RewriteCond %{HTTP_HOST} ^([^.:]+\.)*bowlingathletes.nl\.?(:[0-9]*)?$ [NC]
-RewriteRule ^(.*)$ https://www.bowlingathletes.nl/v2/nl/$1 [R=301,L]
+# Deployment note: do NOT publish this parent folder as Apache documentroot.
+# In Cloud86 set documentroot to the physical v2/nl/ folder.
+# URL routing is handled in v2/nl/.htaccess.
+Options -Indexes
+RewriteEngine On
+RewriteRule ^(?:config|v2/storage|tools)(?:/|$) - [F,END,NC]
+RewriteRule ^(?:setup_admin\.php|.*\.(?:sql|zip|bak|ini|env|log|md|json|ya?ml))$ - [F,END,NC]

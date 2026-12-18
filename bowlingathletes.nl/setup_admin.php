@@ -2,7 +2,7 @@
 declare(strict_types=1);
 // Alleen via de commandoregel; dit bestand staat buiten de webroot.
 if (PHP_SAPI !== 'cli') { http_response_code(403); exit; }
-require __DIR__ . '/v2/nl/bootstrap.php';
+require __DIR__ . '/bootstrap.php';
 $email = mb_strtolower(trim((string)(getenv('BA_ADMIN_EMAIL') ?: '')));
 $password = (string)(getenv('BA_ADMIN_PASSWORD') ?: '');
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($password) < 12 || strlen($password) > 1024) {

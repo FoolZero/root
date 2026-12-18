@@ -1,0 +1,8 @@
+/* Optionele basis-huisstijl. Voeg via MyBB ACP > Themes > gebruikte thema > global.css toe.
+   Verander de originele MyBB templates niet en controleer contrast in het actieve thema. */
+body { background: #eef4f6; color: #112437; font-family: Inter, "Segoe UI", Arial, sans-serif; }
+#header, #panel { background: #0b1725; color: #fff; }
+#header a, #panel a { color: #2ad9cc; }
+.thead { background: #103347; color: #fff; }
+.thead a { color: #fff; }
+a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid #2ad9cc; outline-offset: 2px; }
