@@ -6,7 +6,7 @@ try { $newsPosts=db()->query("SELECT id,title,news_date,category,url,source,shor
 catch (Throwable $e) { error_log('BA news list: '.$e->getMessage()); $newsPosts = []; }
 try { $siteLinks=db()->query('SELECT title,description,url FROM site_links WHERE is_active=1 ORDER BY sort_order,id')->fetchAll(); }
 catch (Throwable $e) { error_log('BA link list: '.$e->getMessage()); $siteLinks=[]; }
-$mybbUrl = rtrim((string)cfg('base_url', ''), '/') . '/forum-embed.php';
+$mybbUrl = rtrim((string)cfg('base_url', ''), '/') . '/forum/';
 $flash = (string)($_SESSION['flash'] ?? ''); unset($_SESSION['flash']); ?>
 <!DOCTYPE html>
 
